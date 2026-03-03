@@ -1,25 +1,15 @@
+# Data and private ops
+10_Tickets/
+80_Time/Daily/
+80_Time/DB/*.db
+80_Time/DB/*.sqlite*
+80_Time/DB/*.sqlite3
+
 # Python
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.venv/
-.env
+**/__pycache__/
+**/*.pyc
+**/.venv/
 
-# SQLite DB files
-*.db
-*.sqlite
-*.sqlite3
-
-# Logs
-*.log
-
-# OS
-.DS_Store
-Thumbs.db
-
-# tmux session files
-*.swp
-
-# Markdown backups
-*.bak
+# Editor noise
+**/*.swp
+**/*.bak

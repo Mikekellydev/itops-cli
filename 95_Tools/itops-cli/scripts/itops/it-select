@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DB="$HOME/ITOps/80_Time/DB/itops_enterprise.db"
+KEY="${1:-}"
+
+if [[ -z "$KEY" ]]; then
+  echo "Usage: it-select INC-1234"
+  exit 1
+fi
+
+# Stop any running timer (safe if none running)
+timew stop >/dev/null 2>&1 || true
+
+# Ensure a task exists with this KEY in description
+if ! task _get 2>/dev/null | grep -q .; then true; fi
+
+# If no task with KEY exists, create one
+if ! task rc.regex=off description.contains:"$KEY" count >/dev/null 2>&1; then
+  # Guess type tag from prefix
+  tag="+work"
+  case "$KEY" in
+    INC-*) tag="+inc" ;;
+    SR-*)  tag="+sr" ;;
+    CHG-*) tag="+chg" ;;
+    PRB-*) tag="+prb" ;;
+    KB-*)  tag="+kb" ;;
+  esac
+  task add "$KEY" $tag >/dev/null
+fi
+
+# Start time tracking with the KEY as tag
+timew start "$KEY" >/dev/null
+
+# Optional: write a small worklog marker
+NOW="$(date -Iseconds)"
+sqlite3 "$DB" <<SQL
+INSERT INTO worklog (record_key, at, entry, entry_type, author)
+VALUES ('$KEY', '$NOW', 'Started focus timer via it-select', 'work', 'me');
+UPDATE records SET updated_at='$NOW' WHERE record_key='$KEY';
+SQL
+
+echo "Focus set: $KEY"

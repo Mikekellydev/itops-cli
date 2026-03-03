@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DB="$HOME/ITOps/80_Time/DB/itops_enterprise.db"
+
+# If no active tracking, do nothing
+if ! timew get dom.active >/dev/null 2>&1; then
+  echo "No active timer."
+  exit 0
+fi
+
+# Pull tags and infer record key
+TAGS="$(timew get dom.tracking.tags 2>/dev/null || true)"
+KEY="$(echo "$TAGS" | tr ' ' '\n' | grep -E '^(INC|SR|CHG|PRB|KB)-[A-Za-z0-9]+' | head -n 1 || true)"
+
+# Stop timer
+timew stop >/dev/null
+
+# Export intervals for today, pick last containing KEY
+JSON="$(timew export :day 2>/dev/null)"
+LAST="$(echo "$JSON" | jq -c --arg key "$KEY" '
+  map(select(.tags and (.tags | index($key)))) | last
+')"
+
+if [[ "$LAST" == "null" || -z "$LAST" ]]; then
+  echo "Stopped timer. Could not locate last interval for $KEY to import."
+  exit 0
+fi
+
+START="$(echo "$LAST" | jq -r '.start')"
+END="$(echo "$LAST" | jq -r '.end')"
+ITAGS="$(echo "$LAST" | jq -r '.tags | join(",")')"
+
+START_EPOCH="$(date -d "$START" +%s)"
+END_EPOCH="$(date -d "$END" +%s)"
+SECONDS=$((END_EPOCH - START_EPOCH))
+NOW="$(date -Iseconds)"
+
+# Billable rule:
+# billable=1 if records.client exists and is not blank
+CLIENT="$(sqlite3 "$DB" "select coalesce(client,'') from records where record_key='$KEY' limit 1;")"
+BILLABLE=0
+if [[ -n "${CLIENT// }" ]]; then
+  BILLABLE=1
+fi
+
+sqlite3 "$DB" <<SQL
+INSERT INTO time_entries (record_key, client, start_at, end_at, seconds, billable, tags, source)
+VALUES ('$KEY', '$(printf "%s" "$CLIENT" | sed "s/'/''/g")', '$START', '$END', $SECONDS, $BILLABLE, '$(printf "%s" "$ITAGS" | sed "s/'/''/g")', 'timew');
+UPDATE records SET updated_at='$NOW' WHERE record_key='$KEY';
+SQL
+
+echo "Stopped and imported: $KEY  ${SECONDS}s  billable=$BILLABLE  client='$CLIENT'"
